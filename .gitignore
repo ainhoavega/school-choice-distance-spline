@@ -1,0 +1,8 @@
+# Confidential data and derived student-level files are never committed
+*.rds
+*.RData
+*.csv
+data/
+Output/
+v2/
+replication/
