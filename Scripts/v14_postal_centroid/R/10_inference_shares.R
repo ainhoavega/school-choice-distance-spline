@@ -22,7 +22,7 @@
 ################################################################################
 
 source("R/00_functions.R")
-data_file <- Sys.getenv("V14_DATA", "data/mnl_clean_variables_postal.rds")
+data_file <- Sys.getenv("V14_DATA", "../../data/school_choice_distances.rds")
 sink("Output/v14_inference.log", split = TRUE)
 
 waves <- c(2015, 2017)
@@ -53,14 +53,12 @@ tidy <- function(fit, wave, spec, V, vcov_label) {
              se = unname(se), p = 2 * pnorm(-abs(unname(b / se))), stringsAsFactors = FALSE)
 }
 
-# Postal-code area of every home: in v14_postal_centroid every home sits at the
-# centroid of its postal code, so the area is the postal code itself.
-raw <- as.data.frame(readRDS(data_file))
-raw <- raw[!is.na(raw$analysis_stage) & raw$analysis_stage == "ESO", ]
-postal_area <- function(studentID, wave) {
-  cp <- raw$home_postal_code[match(paste(studentID, wave), paste(raw$studentID, raw$academic_year_end))]
-  stopifnot(!anyNA(cp))
-  as.integer(factor(cp))
+# Postal-code area of every home, from the input dataset
+input_students <- readRDS(data_file)$students
+postal_area <- function(studentID) {
+  area <- input_students$postal_area_postal[match(studentID, input_students$studentID)]
+  stopifnot(!anyNA(area))
+  area
 }
 
 se_rows <- list(); coef_rows <- list(); fit_rows <- list()
@@ -70,7 +68,7 @@ for (w in waves) {
 
   ## A) covariance estimators -------------------------------------------------
   fit <- fit_main(L, st, S, return_score = TRUE)
-  area <- postal_area(st$studentID, w)
+  area <- postal_area(st$studentID)
   progress(w, ": main fit, log-likelihood ", format(fit$loglik, digits = 12),
            "; postal-code areas ", length(unique(area)), "; schools ", length(unique(st$schoolID)))
   V_area <- sandwich_vcov(fit, area)

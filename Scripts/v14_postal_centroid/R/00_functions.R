@@ -21,14 +21,6 @@ progress <- function(...) {
   flush.console()
 }
 
-haversine_km <- function(lat1, lon1, lat2, lon2) {
-  earth_radius <- 6371.0088
-  r <- pi / 180
-  h <- sin((lat2 - lat1) * r / 2)^2 +
-    cos(lat1 * r) * cos(lat2 * r) * sin((lon2 - lon1) * r / 2)^2
-  2 * earth_radius * asin(pmin(1, sqrt(h)))
-}
-
 group_max <- function(v, g) {
   # rows are sorted by g
   m <- tapply(v, g, max)

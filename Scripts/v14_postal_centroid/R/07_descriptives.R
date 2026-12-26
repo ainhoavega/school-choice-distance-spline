@@ -12,7 +12,8 @@
 ################################################################################
 
 source("R/00_functions.R")
-data_file <- Sys.getenv("V14_DATA", "data/mnl_clean_variables_postal.rds")
+data_file <- Sys.getenv("V14_DATA", "../../data/school_choice_distances.rds")
+home <- "postal"   # location of the home: "address" or "postal"
 waves <- c(2015, 2017)
 dat <- lapply(waves, function(w) readRDS(sprintf("Output/v14_long_%d.rds", w)))
 names(dat) <- waves
@@ -24,21 +25,20 @@ recode_territory <- function(x) {
 
 # School-by-type register from the 2 ESO census (a school appears once for each
 # network-model combination in which it has students).
-raw <- as.data.frame(readRDS(data_file))
-eso <- raw[!is.na(raw$analysis_stage) & raw$analysis_stage == "ESO" &
-           !is.na(raw$schoolID) & !is.na(raw$school_lat) & !is.na(raw$school_choice_6), ]
-register <- unique(eso[, c("academic_year_end", "schoolID", "school_lat", "school_lon", "school_choice_6")])
+input <- readRDS(data_file)
+distance <- input[[paste0("distance_", home)]]
+eso <- input$students
+eso <- eso[!is.na(eso$schoolID) & eso$school_located & !is.na(eso$school_choice_6), ]
+register <- unique(eso[, c("academic_year_end", "schoolID", "school_choice_6")])
 
 types <- c("PuD", "PrD", "PuA", "PrA")
 nearest <- do.call(rbind, lapply(waves, function(w) {
   st <- dat[[as.character(w)]]$students
-  home <- raw[match(st$studentID, raw$studentID) , c("home_lat", "home_lon")]
-  # studentID is unique within the file; check the match is exact
-  stopifnot(!any(is.na(home$home_lat)))
   out <- data.frame(wave = w, territory = recode_territory(st$territory))
   for (t in types) {
     r <- register[register$academic_year_end == w & register$school_choice_6 == t, ]
-    D <- sapply(seq_len(nrow(r)), function(k) haversine_km(home$home_lat, home$home_lon, r$school_lat[k], r$school_lon[k]))
+    D <- distance[[as.character(w)]][st$studentID, r$schoolID, drop = FALSE]
+    stopifnot(!anyNA(D))
     out[[paste0("d_", t)]] <- apply(D, 1, min)
   }
   out

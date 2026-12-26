@@ -7,6 +7,11 @@
 # (model B is the reference). These are computed from the full 2 ESO census of
 # the wave, not only from the estimation sample.
 #
+# The distances from every home to every school are read from the input dataset
+# (see "Input dataset" in the README). Here the home is located at its full
+# address when the register of admissions records it, and at the centroid of its
+# postal code otherwise.
+#
 # Run from Scripts/v14_school_level:  Rscript R/01_build.R
 # Produces: Output/v14_long_<wave>.rds, Output/v14_schools.csv,
 #           Output/v14_build_log.csv
@@ -14,7 +19,8 @@
 
 source("R/00_functions.R")
 
-data_file <- Sys.getenv("V14_DATA", "../replication/mnl_clean_variables_v2.rds")
+data_file <- Sys.getenv("V14_DATA", "../../data/school_choice_distances.rds")
+home <- "address"   # location of the home: "address" or "postal"
 radius_km <- as.numeric(Sys.getenv("V14_RADIUS", "30"))
 tag <- Sys.getenv("V14_TAG", "")   # e.g. "_r20" for a robustness build
 output_dir <- "Output"
@@ -26,11 +32,12 @@ note <- function(wave, label, value) {
   progress(wave, ": ", label, " = ", value)
 }
 
-raw <- as.data.frame(readRDS(data_file))
-eso <- raw[!is.na(raw$analysis_stage) & raw$analysis_stage == "ESO", , drop = FALSE]
-placeholder <- !is.na(eso$home_lat) & abs(eso$home_lat - 43.043147818715) < 1e-6 &
-  abs(eso$home_lon - (-2.61691514135)) < 1e-6
-eso <- eso[!placeholder, , drop = FALSE]
+input <- readRDS(data_file)
+distance <- input[[paste0("distance_", home)]]   # one student x school matrix per wave, in km
+eso <- input$students
+eso$home_status <- eso[[paste0("home_status_", home)]]
+# Homes the geocoder could not match were returned at a default point
+eso <- eso[eso$home_status != "default_point", , drop = FALSE]
 eso$private <- as.integer(substr(as.character(eso$school_choice_6), 1, 2) == "Pr")
 eso$model <- substr(as.character(eso$school_choice_6), 3, 3)
 
@@ -39,25 +46,19 @@ eso$model <- substr(as.character(eso$school_choice_6), 3, 3)
 # school.
 ################################################################################
 
-census <- eso[!is.na(eso$schoolID) & !is.na(eso$school_lat) & !is.na(eso$school_choice_6), ]
+census <- eso[!is.na(eso$schoolID) & eso$school_located & !is.na(eso$school_choice_6), ]
 census$key <- paste(census$academic_year_end, census$schoolID)
-mode_of <- function(x) names(sort(table(x), decreasing = TRUE))[1]
 
 schools <- do.call(rbind, lapply(split(census, census$key), function(d) {
-  loc <- paste(d$school_lat, d$school_lon)
-  m <- mode_of(loc)
   data.frame(
     academic_year_end = d$academic_year_end[1],
     schoolID = d$schoolID[1],
-    school_lat = d$school_lat[match(m, loc)],
-    school_lon = d$school_lon[match(m, loc)],
     n_students_2eso = nrow(d),
     share_private_students = mean(d$private),
     private = as.integer(mean(d$private) > 0.5),
     share_D = mean(d$model == "D"),
     share_B = mean(d$model == "B"),
     share_A = mean(d$model == "A"),
-    n_locations = length(unique(loc)),
     stringsAsFactors = FALSE
   )
 }))
@@ -68,7 +69,7 @@ if (tag == "") write.csv(schools, file.path(output_dir, "v14_schools.csv"), row.
 # Estimation sample and choice sets, by wave
 ################################################################################
 
-needed <- c("schoolID", "school_choice_6", "langhome_basque", "isec_student", "home_lat", "home_lon")
+needed <- c("schoolID", "school_choice_6", "langhome_basque", "isec_student")
 
 for (w in sort(unique(schools$academic_year_end))) {
   sw <- schools[schools$academic_year_end == w, ]
@@ -81,19 +82,15 @@ for (w in sort(unique(schools$academic_year_end))) {
 
   st <- eso[eso$academic_year_end == w, ]
   note(w, "2 ESO records", nrow(st))
-  st <- st[complete.cases(st[, needed]), ]
+  st <- st[complete.cases(st[, needed]) & st$home_status == "located", ]
   st <- st[st$schoolID %in% sw$schoolID, ]
   note(w, "complete on choice, Basque at home, SES, home and school", nrow(st))
   st$chosen_s <- sw$s[match(st$schoolID, sw$schoolID)]
 
   # Distance from each home to every school
-  D <- matrix(NA_real_, nrow(st), nrow(sw))
-  for (k in seq_len(nrow(sw))) {
-    D[, k] <- haversine_km(st$home_lat, st$home_lon, sw$school_lat[k], sw$school_lon[k])
-  }
+  D <- unname(distance[[as.character(w)]][st$studentID, sw$schoolID, drop = FALSE])
+  stopifnot(!anyNA(D))
   d_chosen <- D[cbind(seq_len(nrow(st)), st$chosen_s)]
-  note(w, "students whose recorded distance differs from the school's main location by > 10 m",
-       sum(abs(d_chosen - st$dist2school) > 0.01, na.rm = TRUE))
   keep <- d_chosen <= radius_km
   note(w, paste0("students whose school is beyond ", radius_km, " km, excluded"), sum(!keep))
   st <- st[keep, ]
@@ -137,7 +134,7 @@ for (w in sort(unique(schools$academic_year_end))) {
        100 * mean(apply(D, 1, which.min) == st$chosen_s))
 
   students <- st[, c("studentID", "i", "schoolID", "chosen_s", "school_choice_6", "private",
-                     "model", "langhome_basque", "isec_student", "dist2school",
+                     "model", "langhome_basque", "isec_student",
                      "home_address_source", "territory")]
   saveRDS(list(long = long, students = students, schools = sw, radius_km = radius_km),
           file.path(output_dir, paste0("v14_long_", w, tag, ".rds")))

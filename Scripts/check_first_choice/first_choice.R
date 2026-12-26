@@ -1,20 +1,16 @@
-# Run from Scripts/check_first_choice. Inputs: ../v2/Data/rebuilt_original_database_dist.rds (override with V14_REBUILT) and ../v14_school_level/Output/v14_long_<wave>.rds.
+# Run from Scripts/check_first_choice. Inputs: ../../data/school_choice_distances.rds (override with V14_DATA) and ../v14_school_level/Output/v14_long_<wave>.rds.
 # Share of applicants admitted to their first-choice school, estimation sample of v14
-rb <- readRDS(Sys.getenv("V14_REBUILT", "../v2/Data/rebuilt_original_database_dist.rds"))
+input <- readRDS(Sys.getenv("V14_DATA", "../../data/school_choice_distances.rds"))$students
 norm <- function(x) { x <- trimws(as.character(x)); x <- sub("[.]0$", "", x); x[x == ""] <- NA; ifelse(is.na(x), NA, sprintf("%06d", suppressWarnings(as.integer(x)))) }
 out <- list()
 for (w in c(2015, 2017)) {
   L <- readRDS(sprintf("../v14_school_level/Output/v14_long_%d.rds", w))
   st <- L$students
-  r <- rb[rb$academic_year_end == w, ]
-  r <- r[match(st$studentID, r$studentID), ]
-  st$level <- r$admision_desc_abr_012
-  st$opc1 <- norm(r$admision_opc1_cod_cav_centro); st$opc2 <- norm(r$admision_opc2_cod_cav_centro); st$opc3 <- norm(r$admision_opc3_cod_cav_centro)
-  st$adj <- norm(r$admision_adj_cod_cav_centro)
+  r <- input[match(st$studentID, input$studentID), ]
+  st$opc1 <- r$option_1; st$opc2 <- r$option_2; st$opc3 <- r$option_3
+  st$adj <- r$assigned_school
   st$sch <- norm(st$schoolID)
-  st$dom <- suppressWarnings(as.numeric(sub(",", ".", r$admision_criterio_domicilio)))
-  st$fam <- suppressWarnings(as.numeric(sub(",", ".", r$admision_criterio_familiar)))
-  st$applied <- !is.na(st$opc1) & grepl("ESO", st$level) & grepl("^1", st$level)
+  st$applied <- r$applied_1eso
   a <- st[st$applied, ]
   cat("\n===", w, "===\n")
   cat("students", nrow(st), "| any admission record", sum(!is.na(st$opc1)), "| applied to 1st ESO", nrow(a), sprintf("(%.1f%%)", 100*mean(st$applied)), "\n")

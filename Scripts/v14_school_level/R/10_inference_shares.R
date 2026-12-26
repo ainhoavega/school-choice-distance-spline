@@ -23,7 +23,7 @@
 ################################################################################
 
 source("R/00_functions.R")
-data_file <- Sys.getenv("V14_DATA", "../replication/mnl_clean_variables_v2.rds")
+data_file <- Sys.getenv("V14_DATA", "../../data/school_choice_distances.rds")
 sink("Output/v14_inference.log", split = TRUE)
 
 waves <- c(2015, 2017)
@@ -54,18 +54,12 @@ tidy <- function(fit, wave, spec, V, vcov_label) {
              se = unname(se), p = 2 * pnorm(-abs(unname(b / se))), stringsAsFactors = FALSE)
 }
 
-# Postal-code area of every home
-raw <- as.data.frame(readRDS(data_file))
-postal_points <- unique(raw[raw$home_address_source == "matricula_postal_code" & !is.na(raw$home_lat),
-                            c("home_lat", "home_lon")])
-postal_points$area <- seq_len(nrow(postal_points))
+# Postal-code area of every home, from the input dataset
+input_students <- readRDS(data_file)$students
 postal_area <- function(studentID) {
-  h <- raw[match(studentID, raw$studentID), c("home_lat", "home_lon")]
-  stopifnot(!any(is.na(h$home_lat)))
-  vapply(seq_len(nrow(h)), function(k) {
-    d <- haversine_km(h$home_lat[k], h$home_lon[k], postal_points$home_lat, postal_points$home_lon)
-    postal_points$area[which.min(d)]
-  }, integer(1))
+  area <- input_students$postal_area_address[match(studentID, input_students$studentID)]
+  stopifnot(!anyNA(area))
+  area
 }
 
 se_rows <- list(); coef_rows <- list(); fit_rows <- list()
