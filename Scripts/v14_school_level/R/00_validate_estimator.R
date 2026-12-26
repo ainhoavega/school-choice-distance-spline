@@ -6,6 +6,7 @@
 ################################################################################
 
 source("R/00_functions.R")
+dir.create("Output", showWarnings = FALSE)
 suppressPackageStartupMessages(library(survival))
 
 simulate <- function(n, S, seed) {
